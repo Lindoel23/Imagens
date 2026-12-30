@@ -345,10 +345,18 @@
         </div>
         <div class="mode-panel" id="copymode-image">
           <div class="note">Nesse modo, você vai anexar a imagem de referência do personagem diretamente no gerador junto com o prompt final — não precisa preencher a descrição de texto. O prompt final vai instruir a IA a manter o rosto/identidade da imagem anexada.</div>
+          <div style="margin-top:14px;">
+            <div class="label">Tipo de prompt</div>
+            <div class="pills" id="convert-only-pills">
+              <div class="pill selected" data-value="full">Montar cena completa</div>
+              <div class="pill" data-value="convert">Apenas converter imagem pro estilo</div>
+            </div>
+            <div class="note" id="convert-only-note" style="display:none;">Modo rápido: usa apenas <b>07 Estilo</b> (obrigatório), <b>08 Filtro de cor</b> (opcional), <b>08½ Proporção</b> (obrigatório) e <b>08¾ Notas</b> (opcional). Sem acessórios, pose, roupa ou cenário — mantém tudo da imagem de referência e só converte o estilo.</div>
+          </div>
         </div>
       </div>
 
-      <div class="opt-group">
+      <div class="opt-group" id="copy-accessories-group">
         <div class="label">Acessórios (pode marcar mais de um)</div>
         <div class="pills" id="accessory-pills">
           <div class="pill" data-value="small gold earrings">Brincos</div>
@@ -362,7 +370,7 @@
     </div>
 
     <!-- ===== SHARED: BATOM (ambos os modos) ===== -->
-    <div class="opt-group">
+    <div class="opt-group" id="lipstick-group">
       <div class="label">Batom</div>
       <div class="pills" id="lipstick-pills">
         <div class="pill" data-value="yes">Com batom</div>
@@ -866,6 +874,7 @@ const FILTER_INSTRUCTIONS = {
 const state = {
   charMode: 'new', // 'new' | 'copy'
   copyMode: 'text', // 'text' | 'image'
+  convertOnly: false, // true = só converter imagem de referência pro estilo
   // criar novo
   hairLength: null, hairStyle: null, hairColor: null,
   glasses: null, frameColor: null, lensColor: null,
@@ -900,6 +909,7 @@ document.querySelectorAll('.char-mode-card').forEach(card => {
     document.getElementById('charmode-new').classList.toggle('visible', state.charMode === 'new');
     document.getElementById('charmode-copy').classList.toggle('visible', state.charMode === 'copy');
     updateClothingReferenceVisibility();
+    updateConvertOnlyVisibility();
     render();
   });
 });
@@ -912,10 +922,33 @@ document.querySelectorAll('#charmode-copy .mode-btn').forEach(btn => {
     state.copyMode = btn.dataset.copymode;
     document.getElementById('copymode-text').classList.toggle('visible', state.copyMode === 'text');
     document.getElementById('copymode-image').classList.toggle('visible', state.copyMode === 'image');
+    updateConvertOnlyVisibility();
     render();
   });
 });
 document.getElementById('charDescription').addEventListener('input', render);
+
+// ---------- CONVERT ONLY TOGGLE (imagem de referência) ----------
+function updateConvertOnlyVisibility(){
+  const isConvert = (state.charMode === 'copy' && state.copyMode === 'image' && state.convertOnly);
+  const noteEl = document.getElementById('convert-only-note');
+  if(noteEl) noteEl.style.display = isConvert ? 'block' : 'none';
+
+  const hideIds = ['copy-accessories-group', 'lipstick-group', 'sec-camera', 'sec-pose', 'sec-expression', 'sec-clothing', 'sec-items', 'sec-world'];
+  hideIds.forEach(id => {
+    const el = document.getElementById(id);
+    if(el) el.style.display = isConvert ? 'none' : '';
+  });
+}
+document.querySelectorAll('#convert-only-pills .pill').forEach(pill => {
+  pill.addEventListener('click', () => {
+    document.querySelectorAll('#convert-only-pills .pill').forEach(p => p.classList.remove('selected'));
+    pill.classList.add('selected');
+    state.convertOnly = (pill.dataset.value === 'convert');
+    updateConvertOnlyVisibility();
+    render();
+  });
+});
 
 // ---------- "CRIAR NOVO" PILL GROUPS (single + multi select) ----------
 document.querySelectorAll('#charmode-new .pills').forEach(group => {
@@ -1390,6 +1423,72 @@ function itemInteractionText(interaction, desc, refMode, imgLabel){
 
 function render(){
   const out = document.getElementById('output1');
+
+  if(state.charMode === 'copy' && state.copyMode === 'image' && state.convertOnly){
+    const convertMissing = [];
+    if(!state.style) convertMissing.push('07 Estilo');
+    if(!state.aspectRatio) convertMissing.push('08½ Proporção');
+
+    if(convertMissing.length > 0){
+      out.classList.add('empty');
+      out.textContent = `Aguardando preenchimento. Falta escolher: ${convertMissing.join(' • ')}...`;
+      return;
+    }
+
+    let styleBlock = '';
+    let closingReinforcement = '';
+    let filterBlock = '';
+
+    if(state.style === 'realista'){
+      styleBlock = `Render style: realistic photo, cinematic lighting, high detail, natural textures.`;
+      if(state.colorFilter !== 'nenhum'){
+        filterBlock = `\nColor Grading and Texture: ${FILTER_INSTRUCTIONS[state.colorFilter]}`;
+      }
+    } else if(state.style === 'pixel'){
+      styleBlock = pixelStyleBlock(state.pixelDepth, '');
+      const bit = state.pixelDepth === '8' ? '8' : '16';
+      if(state.colorFilter !== 'nenhum'){
+        filterBlock = `\nColor Palette & Lighting Mood: Translate ${FILTER_MOODS[state.colorFilter]} uniformly across the scene, tinting the pixel art color bands of the subject, clothes, and the environment into the matching neon palette.`;
+      }
+      closingReinforcement = `\n\nFinal reminder: this is a ${bit}-bit pixel art game screenshot, not a realistic or painterly image — flat colors, visible pixel grid, hard edges, everywhere in the frame, including the background.`;
+    } else if(state.style === 'metade'){
+      const bit = state.pixelDepth === '8' ? '8' : '16';
+      const eraLabel = bit === '8' ? 'NES / Game Boy-era 8-bit' : 'SNES / Sega Genesis-era 16-bit';
+      const paletteCap = bit === '8' ? 'no more than 16 to 24 total colors' : 'no more than 32 to 48 total colors';
+      const pixelScale = bit === '8'
+        ? 'very large, chunky, unmistakably visible square pixel blocks'
+        : 'large, clearly visible square pixel blocks';
+
+      const ambientLight = state.colorFilter !== 'nenhum'
+        ? `Ambient Lighting & Color Grading: Uniformly illuminate the entire image with ${FILTER_MOODS[state.colorFilter]}. This unified lighting affects the ENTIRE image uniformly, including skin tones, faces, clothing, and the environment — with no neutral or naturally-lit areas. Dark nostalgic rave aesthetic, gritty underground atmosphere.\n\n`
+        : '';
+
+      styleBlock = `${ambientLight}Seamless Half-and-Half Rendering Technique:
+A single continuous frame with a single vanishing point and unbroken horizon line, bisected down the vertical center line:
+- LEFT HALF: Photorealistic cinematic rendering with natural textures, authentic materials, subtle film grain, and photographic depth.
+- RIGHT HALF: Authentic ${eraLabel} retro 2D pixel art video game aesthetic. Low native resolution scaled up with nearest-neighbor (no smoothing or blurring), ${pixelScale} aligned to a consistent grid, flat posterized colors (${paletteCap}), hard stair-stepped pixel edges (no anti-aliasing), and stepped color banding.
+- SEAMLESS CONTINUITY: All elements, architecture, reflections, and the subject align 1:1 and connect perfectly across the central dividing line, maintaining a single cohesive scene.`;
+
+      closingReinforcement = `\nFinal reminder: This is a single continuous scene with one shared perspective across the entire canvas. The left half is photorealistic and the right half is ${bit}-bit pixel art.`;
+    }
+
+    const customNotesRaw = (document.getElementById('custom-notes')?.value || '').trim();
+    const customNotesBlock = customNotesRaw
+      ? `\n\n[ CUSTOM NOTES ]\n${customNotesRaw}`
+      : '';
+
+    out.classList.remove('empty');
+    out.textContent = `[ IMAGE STYLE CONVERSION ]
+Convert the attached reference image directly into the render style specified below.
+Preserve everything from the reference image faithfully — keep the exact same subject(s), facial identity, pose, expression, hair, clothing, framing, composition, and background. Do NOT add or remove any accessories, props, or extra elements unless explicitly requested in Custom Notes below.
+Override ONLY the original rendering style, texture, and (if specified) color grading of the reference image so the final result strictly follows the [ RENDER STYLE & COLOR GRADING ] block.
+
+[ RENDER STYLE & COLOR GRADING ]
+${styleBlock}${filterBlock}
+
+${getAspectRatioText(state.aspectRatio)}${closingReinforcement}${customNotesBlock}`;
+    return;
+  }
 
   const characterClause = buildCharacterClause();
 
@@ -1898,6 +1997,7 @@ for(let i = 1; i <= 3; i++){
 function resetMainScene(){
   state.charMode = 'new';
   state.copyMode = 'text';
+  state.convertOnly = false;
   state.hairLength = null; state.hairStyle = null; state.hairColor = null;
   state.glasses = null; state.frameColor = null; state.lensColor = null;
   state.earrings = null; state.piercing = null; state.tattoo = null;
@@ -1946,6 +2046,8 @@ function resetMainScene(){
   // Restaura defaults das pills
   document.querySelector('#pixel-depth-pills [data-value="8"]')?.classList.add('selected');
   document.querySelector('#ratio-pills [data-value="16:9"]')?.classList.add('selected');
+  document.querySelector('#convert-only-pills [data-value="full"]')?.classList.add('selected');
+  updateConvertOnlyVisibility();
 
   render();
 }
