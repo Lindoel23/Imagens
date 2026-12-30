@@ -513,10 +513,12 @@
       <div class="pill" data-value="metade">Metade real / metade pixel</div>
     </div>
     <div class="opt-group" id="pixel-depth-wrap" style="display:none;">
-      <div class="label">Intensidade do pixel art (se o 16-bit sair "bonito demais", tente 8-bit)</div>
+      <div class="label">Estilo / intensidade do pixel art (se o 16-bit sair "bonito demais", tente 8-bit)</div>
       <div class="pills" id="pixel-depth-pills">
         <div class="pill" data-value="16">16-bit (SNES/Genesis)</div>
         <div class="pill selected" data-value="8">8-bit (NES/Game Boy — mais forçado)</div>
+        <div class="pill" data-value="32">32-bit (PS1 / PC-98 — dithering)</div>
+        <div class="pill" data-value="hibit">Hi-Bit (Indie Moderno — limpo)</div>
       </div>
     </div>
   </section>
@@ -887,7 +889,7 @@ const state = {
   camera: null, pose: null, expression: null,
   clothingTheme: null, clothing: null,
   collection: null, world: null,
-  pixelDepth: '8', // '16' | '8'
+  pixelDepth: '8', // '16' | '8' | '32' | 'hibit'
   style: null,
   colorFilter: 'nenhum', // 'nenhum', 'teal', 'red', 'cyan', 'amber', 'magenta'
   aspectRatio: '16:9', // '16:9', '9:16', '1:1'
@@ -1354,34 +1356,87 @@ function buildCharacterClause(){
 }
 
 // ---------- SHARED STYLE HELPERS (usado no prompt principal E no do personagem extra) ----------
+const PIXEL_DEPTH_CONFIG = {
+  '8': {
+    shortLabel: '8-bit',
+    eraLabel: 'NES / Game Boy-era 8-bit',
+    resolution: 'Low native resolution (roughly 160 to 320 pixels wide)',
+    paletteCap: 'no more than 16 to 24 total colors in the entire image',
+    paletteShort: 'no more than 16 to 24 total colors',
+    pixelScale: 'very large, chunky, unmistakably visible square pixel blocks — sprite scale roughly comparable to a Game Boy or NES character sprite',
+    pixelScaleShort: 'very large, chunky, unmistakably visible square pixel blocks',
+    shading: 'Shading done through flat color bands or dithering (2 to 4 solid steps).',
+    edges: 'Hard, stair-stepped pixel edges (no anti-aliasing) on both character and environment.',
+    bg: 'Background elements (props, fog, water) must use the same chunky pixel grid and color banding as the character.',
+    kind: 'retro video game screenshot'
+  },
+  '16': {
+    shortLabel: '16-bit',
+    eraLabel: 'SNES / Sega Genesis-era 16-bit',
+    resolution: 'Low native resolution (roughly 160 to 320 pixels wide)',
+    paletteCap: 'no more than 32 to 48 total colors in the entire image',
+    paletteShort: 'no more than 32 to 48 total colors',
+    pixelScale: 'large, clearly visible square pixel blocks — sprite scale roughly comparable to an SNES or Genesis character sprite',
+    pixelScaleShort: 'large, clearly visible square pixel blocks',
+    shading: 'Shading done through flat color bands or dithering (2 to 4 solid steps).',
+    edges: 'Hard, stair-stepped pixel edges (no anti-aliasing) on both character and environment.',
+    bg: 'Background elements (props, fog, water) must use the same chunky pixel grid and color banding as the character.',
+    kind: 'retro video game screenshot'
+  },
+  '32': {
+    shortLabel: '32-bit',
+    eraLabel: 'PlayStation 1 / Sega Saturn / PC-98-era 32-bit',
+    resolution: 'Medium-high native pixel resolution (roughly 320 to 640 pixels wide)',
+    paletteCap: '48 to 96 curated colors with dramatic tonal ramps',
+    paletteShort: '48 to 96 curated colors with rich tonal ramps',
+    pixelScale: 'fine yet clearly visible square pixel grid with detailed anatomy, drapery, and architectural ornament',
+    pixelScaleShort: 'crisp visible square pixels with rich 32-bit detail',
+    shading: 'Heavy ordered checkerboard / Bayer dithering across gradients, shadows, skies, and textures — classic gothic dark-fantasy PS1/PC-98 shading.',
+    edges: 'Crisp, un-smoothed pixel edges (no modern anti-aliasing blur or soft digital painting brushwork).',
+    bg: 'Background elements, skies, and dramatic lighting transitions must use the same crisp pixel grid and prominent checkerboard dithering.',
+    kind: '32-bit / PC-98 pixel art illustration'
+  },
+  'hibit': {
+    shortLabel: 'Hi-Bit',
+    eraLabel: 'modern indie Hi-Bit (Eastward / Sea of Stars-style)',
+    resolution: 'High-resolution pixel art canvas (roughly 480 to 960 pixels wide)',
+    paletteCap: 'a refined hand-curated palette of 24 to 48 colors with subtle hue-shifted shadows and highlights',
+    paletteShort: '24 to 48 hand-curated, hue-shifted colors',
+    pixelScale: 'refined, sharp square pixels with expressive illustration-grade proportions and crisp character detail',
+    pixelScaleShort: 'sharp, refined square pixels with illustration-grade detail',
+    shading: 'Clean cel-shaded pixel clusters with flat, deliberate shadow and highlight shapes — minimal or no dithering.',
+    edges: 'Crisp dark or colored pixel lineart with hard stair-stepped pixel edges (no soft anti-aliasing or airbrushed gradients).',
+    bg: 'Background elements must use the same clean cel-shaded pixel clusters and curated color palette as the character.',
+    kind: 'modern indie Hi-Bit pixel art illustration'
+  }
+};
+
+function getPixelCfg(depth){
+  return PIXEL_DEPTH_CONFIG[depth] || PIXEL_DEPTH_CONFIG['16'];
+}
+
 function pixelStyleBlock(depth, label){
-  const bit = depth === '8' ? '8' : '16';
-  const eraLabel = bit === '8' ? 'NES / Game Boy-era 8-bit' : 'SNES / Sega Genesis-era 16-bit';
-  const paletteCap = bit === '8' ? 'no more than 16 to 24 total colors in the entire image' : 'no more than 32 to 48 total colors in the entire image';
-  const pixelScale = bit === '8'
-    ? 'very large, chunky, unmistakably visible square pixel blocks — sprite scale roughly comparable to a Game Boy or NES character sprite'
-    : 'large, clearly visible square pixel blocks — sprite scale roughly comparable to an SNES or Genesis character sprite';
-  return `${label ? label + ' ' : ''}Render ${label ? 'this half of the image' : 'the image'} (character, clothing, and environment) as an authentic ${eraLabel} retro video game screenshot.
-Translate any color grading or lighting mood into flat, posterized pixel-art color blocks, rather than photographic lighting.
+  const cfg = getPixelCfg(depth);
+  return `${label ? label + ' ' : ''}Render ${label ? 'this half of the image' : 'the image'} (character, clothing, and environment) as an authentic ${cfg.eraLabel} ${cfg.kind}.
+Translate any color grading or lighting mood into flat, curated pixel-art color blocks, rather than photographic lighting.
 Style requirements:
-- Low native resolution (roughly 160 to 320 pixels wide) scaled up using nearest-neighbor/point-sampling (no smoothing, blurring, or interpolation).
-- ${pixelScale}, aligned to one consistent grid across the entire canvas, including the background.
-- Flat, posterized colors, ${paletteCap}. Avoid smooth gradients or airbrushed shading.
-- Hard, stair-stepped pixel edges (no anti-aliasing) on both character and environment.
-- Shading done through flat color bands or dithering (2 to 4 solid steps).
-- Background elements (props, fog, water) must use the same chunky pixel grid and color banding as the character.`;
+- ${cfg.resolution} scaled up using nearest-neighbor/point-sampling (no smoothing, blurring, or interpolation).
+- ${cfg.pixelScale}, aligned to one consistent grid across the entire canvas, including the background.
+- ${cfg.paletteCap}. Avoid smooth photographic gradients or airbrushed shading.
+- ${cfg.edges}
+- ${cfg.shading}
+- ${cfg.bg}`;
 }
 
 // Retorna um bloco de estilo NOMEADO (não "olhe pra imagem e copie o estilo") pra usar no prompt do personagem extra,
 // reaproveitando o estilo já escolhido na seção 07.
 function namedStyleReferenceBlock(){
-  const bit = state.pixelDepth === '8' ? '8' : '16';
-  const eraLabel = bit === '8' ? 'NES / Game Boy-era 8-bit' : 'SNES / Sega Genesis-era 16-bit';
+  const cfg = getPixelCfg(state.pixelDepth);
   if(state.style === 'pixel'){
     return pixelStyleBlock(state.pixelDepth, '');
   }
   if(state.style === 'metade'){
-    return `The main scene (Image 1) is a seamless split-style image: left half realistic photographic rendering, right half retro 2D pixel art. Apply that exact same split logic to all new characters depending on which side of the frame they are placed in — if on the left half, render them with realistic photographic detail and natural lighting; if on the right half, render them as authentic ${eraLabel} pixel art with chunky square pixels, flat posterized color steps, and hard stair-stepped edges; if straddling the center vertical seam, bisect their rendering style cleanly down their center line.`;
+    return `The main scene (Image 1) is a seamless split-style image: left half realistic photographic rendering, right half ${cfg.kind}. Apply that exact same split logic to all new characters depending on which side of the frame they are placed in — if on the left half, render them with realistic photographic detail and natural lighting; if on the right half, render them as authentic ${cfg.eraLabel} pixel art (${cfg.pixelScaleShort}, ${cfg.paletteShort}, hard pixel edges); if straddling the center vertical seam, bisect their rendering style cleanly down their center line.`;
   }
   if(state.style === 'realista'){
     return `Named render style reference: realistic photo, cinematic lighting, high detail, natural textures — the same as defined for the main scene. Render the second character with photographic realism to match, not as an illustration, painting, or stylized render.`;
@@ -1446,18 +1501,13 @@ function render(){
       }
     } else if(state.style === 'pixel'){
       styleBlock = pixelStyleBlock(state.pixelDepth, '');
-      const bit = state.pixelDepth === '8' ? '8' : '16';
+      const cfg = getPixelCfg(state.pixelDepth);
       if(state.colorFilter !== 'nenhum'){
         filterBlock = `\nColor Palette & Lighting Mood: Translate ${FILTER_MOODS[state.colorFilter]} uniformly across the scene, tinting the pixel art color bands of the subject, clothes, and the environment into the matching neon palette.`;
       }
-      closingReinforcement = `\n\nFinal reminder: this is a ${bit}-bit pixel art game screenshot, not a realistic or painterly image — flat colors, visible pixel grid, hard edges, everywhere in the frame, including the background.`;
+      closingReinforcement = `\n\nFinal reminder: this is a ${cfg.shortLabel} ${cfg.kind}, not a realistic or painterly image — ${cfg.shading} Visible pixel grid, hard edges, everywhere in the frame, including the background.`;
     } else if(state.style === 'metade'){
-      const bit = state.pixelDepth === '8' ? '8' : '16';
-      const eraLabel = bit === '8' ? 'NES / Game Boy-era 8-bit' : 'SNES / Sega Genesis-era 16-bit';
-      const paletteCap = bit === '8' ? 'no more than 16 to 24 total colors' : 'no more than 32 to 48 total colors';
-      const pixelScale = bit === '8'
-        ? 'very large, chunky, unmistakably visible square pixel blocks'
-        : 'large, clearly visible square pixel blocks';
+      const cfg = getPixelCfg(state.pixelDepth);
 
       const ambientLight = state.colorFilter !== 'nenhum'
         ? `Ambient Lighting & Color Grading: Uniformly illuminate the entire image with ${FILTER_MOODS[state.colorFilter]}. This unified lighting affects the ENTIRE image uniformly, including skin tones, faces, clothing, and the environment — with no neutral or naturally-lit areas. Dark nostalgic rave aesthetic, gritty underground atmosphere.\n\n`
@@ -1466,10 +1516,10 @@ function render(){
       styleBlock = `${ambientLight}Seamless Half-and-Half Rendering Technique:
 A single continuous frame with a single vanishing point and unbroken horizon line, bisected down the vertical center line:
 - LEFT HALF: Photorealistic cinematic rendering with natural textures, authentic materials, subtle film grain, and photographic depth.
-- RIGHT HALF: Authentic ${eraLabel} retro 2D pixel art video game aesthetic. Low native resolution scaled up with nearest-neighbor (no smoothing or blurring), ${pixelScale} aligned to a consistent grid, flat posterized colors (${paletteCap}), hard stair-stepped pixel edges (no anti-aliasing), and stepped color banding.
+- RIGHT HALF: Authentic ${cfg.eraLabel} ${cfg.kind}. ${cfg.resolution} scaled up with nearest-neighbor (no smoothing or blurring), ${cfg.pixelScaleShort} aligned to a consistent grid, ${cfg.paletteShort}, ${cfg.edges} ${cfg.shading}
 - SEAMLESS CONTINUITY: All elements, architecture, reflections, and the subject align 1:1 and connect perfectly across the central dividing line, maintaining a single cohesive scene.`;
 
-      closingReinforcement = `\nFinal reminder: This is a single continuous scene with one shared perspective across the entire canvas. The left half is photorealistic and the right half is ${bit}-bit pixel art.`;
+      closingReinforcement = `\nFinal reminder: This is a single continuous scene with one shared perspective across the entire canvas. The left half is photorealistic and the right half is ${cfg.shortLabel} pixel art.`;
     }
 
     const customNotesRaw = (document.getElementById('custom-notes')?.value || '').trim();
@@ -1542,18 +1592,13 @@ ${getAspectRatioText(state.aspectRatio)}${closingReinforcement}${customNotesBloc
     }
   } else if(state.style === 'pixel'){
     styleBlock = pixelStyleBlock(state.pixelDepth, '');
-    const bit = state.pixelDepth === '8' ? '8' : '16';
+    const cfg = getPixelCfg(state.pixelDepth);
     if(state.colorFilter !== 'nenhum'){
       filterBlock = `\nColor Palette & Lighting Mood: Translate ${FILTER_MOODS[state.colorFilter]} uniformly across the scene, tinting the pixel art color bands of her skin, clothes, and the environment into the matching neon palette.`;
     }
-    closingReinforcement = `\n\nFinal reminder: this is a ${bit}-bit pixel art game screenshot, not a realistic or painterly image — flat colors, visible pixel grid, hard edges, everywhere in the frame, including the background.`;
+    closingReinforcement = `\n\nFinal reminder: this is a ${cfg.shortLabel} ${cfg.kind}, not a realistic or painterly image — ${cfg.shading} Visible pixel grid, hard edges, everywhere in the frame, including the background.`;
   } else if(state.style === 'metade'){
-    const bit = state.pixelDepth === '8' ? '8' : '16';
-    const eraLabel = bit === '8' ? 'NES / Game Boy-era 8-bit' : 'SNES / Sega Genesis-era 16-bit';
-    const paletteCap = bit === '8' ? 'no more than 16 to 24 total colors' : 'no more than 32 to 48 total colors';
-    const pixelScale = bit === '8'
-      ? 'very large, chunky, unmistakably visible square pixel blocks'
-      : 'large, clearly visible square pixel blocks';
+    const cfg = getPixelCfg(state.pixelDepth);
 
     const ambientLight = state.colorFilter !== 'nenhum'
       ? `Ambient Lighting & Color Grading: Uniformly illuminate the entire scene and subject with ${FILTER_MOODS[state.colorFilter]}. This unified lighting affects the ENTIRE image uniformly, including her skin tone, face, clothing, and the environment — her skin is visibly tinted by this ambient light, with no neutral or naturally-lit skin. Dark nostalgic rave aesthetic, gritty underground atmosphere.\n\n`
@@ -1562,10 +1607,10 @@ ${getAspectRatioText(state.aspectRatio)}${closingReinforcement}${customNotesBloc
     styleBlock = `${ambientLight}Seamless Half-and-Half Rendering Technique:
 A single continuous widescreen frame with a single vanishing point and unbroken horizon line, bisected down the vertical center line:
 - LEFT HALF: Photorealistic cinematic rendering with natural skin textures, authentic materials, subtle film grain, and photographic depth.
-- RIGHT HALF: Authentic ${eraLabel} retro 2D pixel art video game aesthetic. Low native resolution scaled up with nearest-neighbor (no smoothing or blurring), ${pixelScale} aligned to a consistent grid, flat posterized colors (${paletteCap}), hard stair-stepped pixel edges (no anti-aliasing), and stepped color banding.
+- RIGHT HALF: Authentic ${cfg.eraLabel} ${cfg.kind}. ${cfg.resolution} scaled up with nearest-neighbor (no smoothing or blurring), ${cfg.pixelScaleShort} aligned to a consistent grid, ${cfg.paletteShort}, ${cfg.edges} ${cfg.shading}
 - SEAMLESS CONTINUITY: The environment architecture, fixtures, reflections, and the character's body align 1:1 and connect perfectly across the central dividing line, maintaining a single cohesive 3D space with one continuous perspective.`;
 
-    closingReinforcement = `\nFinal reminder: This is a single continuous scene with one shared perspective and vanishing point across the entire canvas. The left half is photorealistic and the right half is ${bit}-bit pixel art, with the subject centered directly along the dividing line.`;
+    closingReinforcement = `\nFinal reminder: This is a single continuous scene with one shared perspective and vanishing point across the entire canvas. The left half is photorealistic and the right half is ${cfg.shortLabel} pixel art, with the subject centered directly along the dividing line.`;
   }
 
   const usingImageReference = (state.charMode === 'copy' && state.copyMode === 'image');
@@ -1878,12 +1923,12 @@ function renderCompanionOutput(){
     characterBlocks += `\n\n[ NEW CHARACTER #${charNum} (from Image ${imgNum}) ]\nIdentity & Clothing: Replicate proportions, outfit, colors, and facial features faithfully from Image ${imgNum}.\nPose: ${s.pose.text}.\nExpression: ${s.expression.text}.${customPart}\n${gazeNote('companion')}\nInteraction: ${interactionClause}\n${distanceClause}\n${sideClause}`;
   });
 
-  const bit = state.pixelDepth === '8' ? '8' : '16';
+  const cfg = getPixelCfg(state.pixelDepth);
   let companionClosingReminder = '';
   if(state.style === 'pixel'){
-    companionClosingReminder = ` All new characters must be built from the exact same ${bit}-bit chunky pixel grid, flat color bands, and hard jagged edges as everything else in the frame.`;
+    companionClosingReminder = ` All new characters must be built from the exact same ${cfg.shortLabel} pixel grid, color palette, and shading style (${cfg.shading}) as everything else in the frame.`;
   } else if(state.style === 'metade'){
-    companionClosingReminder = ` New characters must match the rendering style of whichever half of the frame they are placed in: realistic photographic rendering if on the left, or ${bit}-bit pixel art if on the right.`;
+    companionClosingReminder = ` New characters must match the rendering style of whichever half of the frame they are placed in: realistic photographic rendering if on the left, or ${cfg.shortLabel} pixel art if on the right.`;
   } else if(state.style === 'realista'){
     companionClosingReminder = ` All new characters must match the same photographic realism, lighting, and level of detail as the protagonist and environment.`;
   }
